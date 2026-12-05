@@ -100,6 +100,19 @@
         {{ m.field_checkbox('send_notification_email', 'send_notification_email', 'Envoyer une notification par e-mail aux abonnés', manifestation is null or manifestation.send_notification_email, '1') }}
       </div>
       {% endif %}
+
+      {# Entraînements simultanés sur ce lieu (pour les Matchs) #}
+      <input type="hidden" name="impact_selection_submitted" id="impact-selection-submitted" value="0">
+      <div id="overlapping-trainings-box" class="hidden sm:col-span-2 rounded-2xl border border-amber-200 bg-amber-50/70 p-4 space-y-3">
+        <div class="flex items-start gap-2.5">
+          <span class="text-amber-600 text-base leading-none mt-0.5">⚠</span>
+          <div>
+            <h3 class="text-sm font-bold text-amber-950">Entraînements simultanés sur ce lieu</h3>
+            <p class="text-xs text-amber-800 mt-0.5">Cochez les entraînements dont le nombre de terrains disponibles doit être diminué automatiquement.</p>
+          </div>
+        </div>
+        <div id="overlapping-trainings-list" class="space-y-2"></div>
+      </div>
     </div>
   </div>
 
@@ -112,4 +125,109 @@
     </a>
   </div>
 </form>
+
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+  const endpoint = "{{ url('admin/manifestations/overlapping-trainings') }}";
+  const matchId = "{{ manifestation.id|default(0) }}";
+  const typeEl = document.getElementById('manifestation_type');
+  const dateEl = document.getElementById('date');
+  const durationEl = document.getElementById('duration');
+  const locationEl = document.getElementById('location');
+  const terrainEl = document.getElementById('nombre_terrain');
+  const statutEl = document.getElementById('statut');
+  const box = document.getElementById('overlapping-trainings-box');
+  const list = document.getElementById('overlapping-trainings-list');
+  const submittedEl = document.getElementById('impact-selection-submitted');
+  let lastReq = 0;
+
+  function renderTrainings(trainings) {
+    list.textContent = '';
+    if (!Array.isArray(trainings) || trainings.length === 0) {
+      box.classList.add('hidden');
+      submittedEl.value = '0';
+      return;
+    }
+    submittedEl.value = '1';
+    box.classList.remove('hidden');
+
+    trainings.forEach(function (t) {
+      const label = document.createElement('label');
+      label.className = 'flex items-start gap-3 p-3 rounded-xl bg-white border border-amber-200/80 cursor-pointer hover:border-amber-400 transition';
+
+      const cb = document.createElement('input');
+      cb.type = 'checkbox';
+      cb.name = 'impact_training_ids[]';
+      cb.value = String(t.id);
+      cb.checked = Boolean(t.recommended);
+      cb.className = 'mt-0.5 w-4 h-4 rounded border-slate-300 text-[#94674d] focus:ring-[#94674d]';
+
+      const content = document.createElement('div');
+      content.className = 'flex-1 min-w-0';
+
+      const title = document.createElement('div');
+      title.className = 'text-xs font-bold text-slate-900';
+      title.textContent = (t.titre || 'Entraînement') + ' — ' + (t.time_range || '');
+
+      const meta = document.createElement('div');
+      meta.className = 'flex flex-wrap items-center gap-2 mt-1 text-[11px] text-slate-600';
+
+      const courts = document.createElement('span');
+      courts.className = 'font-semibold';
+      courts.textContent = t.available_courts + ' → ' + t.projected_courts + ' terrain' + (t.projected_courts > 1 ? 's' : '');
+      meta.appendChild(courts);
+
+      if (t.will_auto_cancel) {
+        const warn = document.createElement('span');
+        warn.className = 'inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-100 text-rose-700 border border-rose-200';
+        warn.textContent = '0 terrain → Annulation automatique + e-mail aux inscrits';
+        meta.appendChild(warn);
+      }
+
+      content.appendChild(title);
+      content.appendChild(meta);
+      label.appendChild(cb);
+      label.appendChild(content);
+      list.appendChild(label);
+    });
+  }
+
+  function refreshOverlapping() {
+    const typeVal = typeEl ? typeEl.value : '';
+    const dateVal = dateEl ? dateEl.value : '';
+    const locVal = locationEl ? locationEl.value : '';
+    if (!typeVal || !dateVal || !locVal || typeVal.toLowerCase().indexOf('match') === -1) {
+      renderTrainings([]);
+      return;
+    }
+    const reqId = ++lastReq;
+    const params = new URLSearchParams({
+      manifestation_type: typeVal,
+      date: dateVal,
+      duration: durationEl ? (durationEl.value || '2h') : '2h',
+      location: locVal,
+      nombre_terrain: terrainEl ? (terrainEl.value || '1') : '1',
+      statut: statutEl ? (statutEl.value || 'Confirmé') : 'Confirmé',
+      match_id: matchId
+    });
+    fetch(endpoint + '?' + params.toString(), { headers: { 'Accept': 'application/json' } })
+      .then(function (r) { return r.ok ? r.json() : { ok: false, trainings: [] }; })
+      .then(function (data) {
+        if (reqId !== lastReq) return;
+        renderTrainings(data && data.ok ? data.trainings : []);
+      })
+      .catch(function () {
+        if (reqId === lastReq) renderTrainings([]);
+      });
+  }
+
+  [typeEl, dateEl, durationEl, locationEl, terrainEl, statutEl].forEach(function (el) {
+    if (!el) return;
+    el.addEventListener('change', refreshOverlapping);
+  });
+  if (dateEl) dateEl.addEventListener('input', refreshOverlapping);
+  if (terrainEl) terrainEl.addEventListener('input', refreshOverlapping);
+  refreshOverlapping();
+});
+</script>
 {% endblock %}

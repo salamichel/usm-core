@@ -135,6 +135,7 @@ class App
         // ── API ───────────────────────────────────────────────────────────────
         $r->post('/api/member/participations/upsert', [ParticipationController::class, 'apiUpsert']);
         $r->post('/api/captain/participation/update', [CaptainController::class, 'apiUpdatePlayerParticipation']);
+        $r->get('/api/captain/overlapping-trainings', [CaptainController::class, 'apiOverlappingTrainings']);
         $r->post('/api/member/auto-login', [MemberAuthApiController::class, 'autoLogin']);
         $r->options('/api/articles', [ArticleApiController::class, 'create']);
         $r->post('/api/articles',   [ArticleApiController::class, 'create']);
@@ -289,11 +290,12 @@ class App
         $r->post('/admin/manifestations/generator', [ManifestationGeneratorController::class, 'generate']);
 
         // ── Admin Manifestations (CRUD) ───────────────────────────────────────
-        $r->get('/admin/manifestations',             [ManifestationController::class, 'index']);
-        $r->get('/admin/manifestations/create',      [ManifestationController::class, 'create']);
-        $r->post('/admin/manifestations/create',     [ManifestationController::class, 'store']);
-        $r->post('/admin/manifestations/edit-bulk',   [ManifestationController::class, 'editBulk']);
-        $r->post('/admin/manifestations/delete-bulk', [ManifestationController::class, 'deleteBulk']);
+        $r->get('/admin/manifestations',                       [ManifestationController::class, 'index']);
+        $r->get('/admin/manifestations/create',                [ManifestationController::class, 'create']);
+        $r->post('/admin/manifestations/create',               [ManifestationController::class, 'store']);
+        $r->get('/admin/manifestations/overlapping-trainings', [ManifestationController::class, 'apiOverlappingTrainings']);
+        $r->post('/admin/manifestations/edit-bulk',            [ManifestationController::class, 'editBulk']);
+        $r->post('/admin/manifestations/delete-bulk',          [ManifestationController::class, 'deleteBulk']);
         $r->get('/admin/manifestations/{id}/edit',   [ManifestationController::class, 'edit']);
         $r->post('/admin/manifestations/{id}/edit',  [ManifestationController::class, 'update']);
         $r->post('/admin/manifestations/{id}/delete',[ManifestationController::class, 'delete']);

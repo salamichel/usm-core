@@ -9,6 +9,7 @@ use App\Models\Saison;
 use App\Models\EquipeSaisonJoueur;
 use App\Models\Participation;
 use App\Services\AgendaService;
+use App\Services\Agenda\CourtAllocationService;
 use App\Services\Agenda\EventRepository;
 use App\Services\Validator;
 use App\Core\ExternalDatabase;
@@ -212,12 +213,30 @@ class CaptainController
                 'statut' => $data['statut']
             ]);
 
+            $selectedIds = (isset($_POST['impact_selection_submitted']) && $_POST['impact_selection_submitted'] === '1')
+                ? array_map('intval', (array)($_POST['impact_training_ids'] ?? []))
+                : null;
+
+            $impactResult = CourtAllocationService::applyMatchImpact($id, [
+                'manifestation_type' => $manifestationType,
+                'date'               => $dateStr,
+                'duration'           => $data['duration'],
+                'location'           => $data['location'],
+                'statut'             => $data['statut'],
+                'nombre_terrain'     => 1,
+            ], $selectedIds);
+
             $event = EventRepository::findEventRaw($id);
             if ($event) {
                 \App\Services\Agenda\EventNotificationService::sendCreationNotifications($event);
             }
 
-            View::flash('success', 'Match créé avec succès et publié dans l\'agenda.');
+            $impactSummary = CourtAllocationService::formatFlashSummary($impactResult);
+            $flashMsg = 'Match créé avec succès et publié dans l\'agenda.';
+            if ($impactSummary !== '') {
+                $flashMsg .= ' ' . $impactSummary;
+            }
+            View::flash('success', $flashMsg);
             header('Location: /member/captain');
             exit;
         } catch (\Exception $e) {
@@ -349,6 +368,19 @@ class CaptainController
                 'statut' => $data['statut']
             ]);
 
+            $selectedIds = (isset($_POST['impact_selection_submitted']) && $_POST['impact_selection_submitted'] === '1')
+                ? array_map('intval', (array)($_POST['impact_training_ids'] ?? []))
+                : null;
+
+            $impactResult = CourtAllocationService::applyMatchImpact($matchId, [
+                'manifestation_type' => $event['ManifestationTypée'] ?? 'Match',
+                'date'               => $dateStr,
+                'duration'           => $data['duration'],
+                'location'           => $data['location'],
+                'statut'             => $data['statut'],
+                'nombre_terrain'     => (int)($event['nb_terrains'] ?? 1) ?: 1,
+            ], $selectedIds);
+
             // Notification d'annulation par email
             $isCancelledNow = str_contains($data['statut'], 'Annulé');
             if (!$wasCancelled && $isCancelledNow) {
@@ -380,7 +412,12 @@ class CaptainController
                 }
             }
 
-            View::flash('success', 'Match mis à jour avec succès.');
+            $impactSummary = CourtAllocationService::formatFlashSummary($impactResult);
+            $flashMsg = 'Match mis à jour avec succès.';
+            if ($impactSummary !== '') {
+                $flashMsg .= ' ' . $impactSummary;
+            }
+            View::flash('success', $flashMsg);
             header('Location: /member/captain');
             exit;
         } catch (\Exception $e) {
@@ -1272,5 +1309,59 @@ class CaptainController
             $match['min_players'] = $minPlayers;
         }
         unset($match);
+    }
+
+    /**
+     * Endpoint API retournant les entraînements simultanés sur le même lieu pour un créneau de match.
+     * Route: GET /api/captain/overlapping-trainings
+     */
+    public function apiOverlappingTrainings(): void
+    {
+        header('Content-Type: application/json');
+
+        if (!isset($_SESSION['LogIn']) || $_SESSION['LogIn'] !== true) {
+            http_response_code(401);
+            echo json_encode(['ok' => false, 'message' => 'Veuillez vous reconnecter.']);
+            exit;
+        }
+
+        $userId = (int)$_SESSION['LogInId'];
+        $saisonActive = Saison::getActive();
+        $captainedTeams = $saisonActive ? EquipeSaisonJoueur::findCaptainedTeams($userId, $saisonActive['id']) : [];
+        if (empty($captainedTeams)) {
+            http_response_code(403);
+            echo json_encode(['ok' => false, 'message' => 'Accès refusé.']);
+            exit;
+        }
+
+        $date = trim((string)($_GET['date'] ?? ''));
+        $duration = trim((string)($_GET['duration'] ?? '2h'));
+        $location = trim((string)($_GET['location'] ?? ''));
+        $statut = trim((string)($_GET['statut'] ?? 'Confirmé'));
+        $matchId = isset($_GET['match_id']) ? (int)$_GET['match_id'] : 0;
+
+        if (!CourtAllocationService::isActiveMatchStatus($statut)) {
+            echo json_encode(['ok' => true, 'trainings' => []]);
+            exit;
+        }
+
+        $matchCourts = 1;
+        if ($matchId > 0) {
+            $rawMatch = EventRepository::findEventRaw($matchId);
+            if ($rawMatch && isset($rawMatch['Nombre_terrain'])) {
+                $matchCourts = max(1, (int)$rawMatch['Nombre_terrain']);
+            }
+        }
+
+        $trainings = CourtAllocationService::findOverlappingTrainings(
+            $date,
+            $duration,
+            $location,
+            $matchId > 0 ? $matchId : null,
+            $matchCourts
+        );
+
+        echo json_encode(['ok' => true, 'trainings' => $trainings]);
+        exit;
     }
 }

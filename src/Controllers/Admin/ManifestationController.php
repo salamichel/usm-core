@@ -7,6 +7,7 @@ namespace App\Controllers\Admin;
 use App\Core\Auth;
 use App\Core\View;
 use App\Models\MotsClef;
+use App\Services\Agenda\CourtAllocationService;
 use App\Services\Agenda\EventRepository;
 use App\Services\Validator;
 use App\Services\Pagination;
@@ -111,11 +112,22 @@ class ManifestationController extends BaseAdminController
         $formData['date'] = $dateStr;
 
         $id = EventRepository::createEvent($formData);
+        $selectedIds = (isset($_POST['impact_selection_submitted']) && $_POST['impact_selection_submitted'] === '1')
+            ? array_map('intval', (array)($_POST['impact_training_ids'] ?? []))
+            : null;
+        $impactResult = CourtAllocationService::applyMatchImpact($id, $formData, $selectedIds);
+
         $event = EventRepository::findEventRaw($id);
         if ($event && $formData['send_notification_email']) {
             \App\Services\Agenda\EventNotificationService::sendCreationNotifications($event);
         }
-        View::flash('success', 'Manifestation créée avec succès.');
+
+        $impactSummary = CourtAllocationService::formatFlashSummary($impactResult);
+        $flashMsg = 'Manifestation créée avec succès.';
+        if ($impactSummary !== '') {
+            $flashMsg .= ' ' . $impactSummary;
+        }
+        View::flash('success', $flashMsg);
         $this->redirect('/admin/manifestations');
     }
 
@@ -214,6 +226,11 @@ class ManifestationController extends BaseAdminController
 
         EventRepository::updateEvent($id, $formData);
 
+        $selectedIds = (isset($_POST['impact_selection_submitted']) && $_POST['impact_selection_submitted'] === '1')
+            ? array_map('intval', (array)($_POST['impact_training_ids'] ?? []))
+            : null;
+        $impactResult = CourtAllocationService::applyMatchImpact($id, $formData, $selectedIds);
+
         if (!$wasCancelled && $isCancelledNow) {
             $fullEvent = EventRepository::getEventById($id);
             if ($fullEvent) {
@@ -221,7 +238,12 @@ class ManifestationController extends BaseAdminController
             }
         }
 
-        View::flash('success', 'Manifestation mise à jour avec succès.');
+        $impactSummary = CourtAllocationService::formatFlashSummary($impactResult);
+        $flashMsg = 'Manifestation mise à jour avec succès.';
+        if ($impactSummary !== '') {
+            $flashMsg .= ' ' . $impactSummary;
+        }
+        View::flash('success', $flashMsg);
         $this->redirect('/admin/manifestations');
     }
 
@@ -240,8 +262,15 @@ class ManifestationController extends BaseAdminController
             return;
         }
 
+        $reverted = CourtAllocationService::revertMatchImpact($id);
         EventRepository::deleteEvent($id);
-        View::flash('success', 'Manifestation supprimée avec succès.');
+
+        $impactSummary = CourtAllocationService::formatFlashSummary(['reverted' => $reverted, 'impacted' => []]);
+        $flashMsg = 'Manifestation supprimée avec succès.';
+        if ($impactSummary !== '') {
+            $flashMsg .= ' ' . $impactSummary;
+        }
+        View::flash('success', $flashMsg);
         $this->redirect('/admin/manifestations');
     }
 
@@ -360,6 +389,22 @@ class ManifestationController extends BaseAdminController
 
         $updatedCount = EventRepository::updateEventsBulk($ids, $updates);
 
+        $affectsCourtAllocation = isset($updates['manifestation_type'])
+            || isset($updates['location'])
+            || isset($updates['duration'])
+            || isset($updates['nombre_terrain'])
+            || isset($updates['statut'])
+            || !empty($updates['time_action']);
+
+        if ($updatedCount > 0 && $affectsCourtAllocation) {
+            foreach ($ids as $id) {
+                $raw = EventRepository::findEventRaw($id);
+                if ($raw) {
+                    CourtAllocationService::applyMatchImpact($id, $raw, null);
+                }
+            }
+        }
+
         if ($updatedCount > 0) {
             $msg = sprintf('%d manifestation(s) mise(s) à jour avec succès.', $updatedCount);
             if ($notifiedCount > 0) {
@@ -388,6 +433,11 @@ class ManifestationController extends BaseAdminController
         }
 
         $ids = array_map('intval', $rawIds);
+        foreach ($ids as $id) {
+            if ($id > 0) {
+                CourtAllocationService::revertMatchImpact($id);
+            }
+        }
         $deletedCount = EventRepository::deleteEventsBulk($ids);
 
         if ($deletedCount > 0) {
@@ -397,6 +447,42 @@ class ManifestationController extends BaseAdminController
         }
 
         $this->redirect('/admin/manifestations');
+    }
+
+    /**
+     * API JSON : retourne les entraînements simultanés sur le même lieu pour un créneau donné.
+     */
+    public function apiOverlappingTrainings(array $params): void
+    {
+        header('Content-Type: application/json');
+
+        $type = trim((string)($_GET['manifestation_type'] ?? ''));
+        $date = trim((string)($_GET['date'] ?? ''));
+        $duration = trim((string)($_GET['duration'] ?? '2h'));
+        $location = trim((string)($_GET['location'] ?? ''));
+        $statut = trim((string)($_GET['statut'] ?? 'Confirmé'));
+        $matchCourts = isset($_GET['nombre_terrain']) ? (int)$_GET['nombre_terrain'] : 1;
+        $matchId = isset($_GET['match_id']) ? (int)$_GET['match_id'] : 0;
+
+        if (
+            !CourtAllocationService::isMatchEvent($type)
+            || !CourtAllocationService::isActiveMatchStatus($statut)
+            || $matchCourts <= 0
+        ) {
+            echo json_encode(['ok' => true, 'trainings' => []]);
+            exit;
+        }
+
+        $trainings = CourtAllocationService::findOverlappingTrainings(
+            $date,
+            $duration,
+            $location,
+            $matchId > 0 ? $matchId : null,
+            $matchCourts
+        );
+
+        echo json_encode(['ok' => true, 'trainings' => $trainings]);
+        exit;
     }
 
     /**

@@ -5,7 +5,7 @@ Site public + interface d'administration pour l'**Unions Salles Mios Volley-Ball
 ## 🎯 Caractéristiques
 
 - ⚽ Gestion des équipes et des joueurs (pages équipes avec effectif, photos, capitaines et suivi complet des rencontres de la saison : matchs à venir, rencontres passées, indicateurs de convocation et liens interactifs vers les feuilles de match)
-- 👑 Espace Capitaine dédié : suivi des présences, création/édition de matchs avec pré-sélection d'équipe, sélection de l'effectif, consultation des matchs passés et des convocations de la saison avec bascule interactive, et bouton de création rapide de match intégré directement dans les états vides (sans match programmé ou à venir)
+- 👑 Espace Capitaine dédié : suivi des présences, création/édition de matchs avec pré-sélection d'équipe, détection en direct des entraînements simultanés sur le même lieu avec déduction automatique des terrains disponibles, sélection de l'effectif, consultation des matchs passés et des convocations de la saison avec bascule interactive, et bouton de création rapide de match intégré directement dans les états vides (sans match programmé ou à venir)
 - 📅 Agenda des matchs et entraînements :
   - Architecture Haute Performance : chargement groupé en mémoire (Batch Fetching) réduisant le temps de génération de 27s à moins d'1s, immunisé contre les timeouts des hébergements mutualisés (Free, InfinityFree)
   - Filtrage dynamique (type, manifestation, équipe, lieu, période) avec panneau réactif en un clic
@@ -154,6 +154,10 @@ Les deux bases sont synchronisées automatiquement au démarrage via les migrati
    - Envoi automatisé à J-2 et J-1 via Brevo avec boutons de réponse instantanée (1-clic avec jeton sécurisé HMAC-SHA256).
    - Suivi idempotent et anti-spam via la table locale `event_reminders_sent` (garantit au maximum 1 relance à J-2 et 1 relance à J-1 par adhérent).
    - Déclenchement automatique par le planificateur (`ScheduledJob` action `event_reminder`), par le Lazy Cron (`/api/cron/lazy-trigger`), ou par appel direct externe (`GET /api/cron/event-reminder?token=...`).
+10. **Allocation automatique des terrains d'entraînement lors des matchs (`CourtAllocationService`)** :
+   - Détection en direct dans les formulaires Capitaine (`/member/captain/matches/...`) et Admin (`/admin/manifestations/...`) des entraînements simultanés au même lieu, avec cases pré-cochées intelligemment et aperçu du nombre de terrains restants.
+   - Déduction réversible et idempotente dès le statut `Provisoire` (mémorisée localement dans `match_court_impacts` via la migration `039_match_court_impacts.sql`, sans modification du schéma externe).
+   - Passage automatique de l'entraînement en statut `Annulé` avec envoi de l'e-mail d'annulation aux inscrits lorsque le nombre de terrains atteint `0`, et restitution/réactivation automatique si le match est annulé, déplacé ou supprimé.
 
 ### Formulaire de contact
 1. Visiteur remplit le formulaire `/contact`
