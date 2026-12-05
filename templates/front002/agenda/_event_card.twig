@@ -46,12 +46,6 @@
                 ✗ Annulé
             </span>
         </div>
-    {% elseif m.provisoire %}
-        <div class="absolute -top-1 -right-1 z-30">
-            <span class="inline-flex items-center gap-1 px-3 py-1.5 rounded-bl-2xl rounded-tr-2xl text-[10px] font-black uppercase tracking-wider bg-amber-500 text-slate-900 shadow-md">
-                ⚠ Provisoire
-            </span>
-        </div>
     {% elseif is_selected %}
         <div class="absolute -top-1 -right-1 z-30">
             <span class="inline-flex items-center gap-1 px-3 py-1.5 rounded-bl-2xl rounded-tr-2xl text-[10px] font-black uppercase tracking-wider bg-gradient-to-r from-amber-500 to-yellow-500 text-white shadow-lg shadow-amber-500/20 animate-pulse">
@@ -91,6 +85,19 @@
                         <span class="inline-flex items-center px-2 py-0.5 rounded-md text-[10px] font-black tracking-wider uppercase bg-indigo-50 text-indigo-700 border border-indigo-100">
                             {{ m.type_simple|default(m.type|default('Événement')) }}
                         </span>
+                        {% if m.annule %}
+                            <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-black tracking-wider uppercase bg-rose-100 text-rose-700 border border-rose-200">
+                                ✗ Annulé
+                            </span>
+                        {% elseif m.provisoire %}
+                            <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-black tracking-wider uppercase bg-amber-100 text-amber-800 border border-amber-200">
+                                ⚠ Provisoire
+                            </span>
+                        {% else %}
+                            <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-black tracking-wider uppercase bg-emerald-50 text-emerald-700 border border-emerald-200">
+                                ✓ Confirmé
+                            </span>
+                        {% endif %}
                     </div>
                     <h3 class="text-base sm:text-lg font-black text-slate-900 leading-snug group-hover:text-indigo-600 transition-colors">
                         {% if show_link %}
@@ -111,9 +118,24 @@
                 <div class="md:col-span-8 space-y-2.5">
                     {# Type et Titre Desktop #}
                     <div class="hidden md:block space-y-1">
-                        <span class="inline-flex items-center px-2 py-0.5 rounded-md text-[10px] font-black tracking-wider uppercase bg-indigo-50 text-indigo-700 border border-indigo-100">
-                            {{ m.type_simple|default(m.type|default('Événement')) }}
-                        </span>
+                        <div class="flex items-center gap-2 flex-wrap">
+                            <span class="inline-flex items-center px-2 py-0.5 rounded-md text-[10px] font-black tracking-wider uppercase bg-indigo-50 text-indigo-700 border border-indigo-100">
+                                {{ m.type_simple|default(m.type|default('Événement')) }}
+                            </span>
+                            {% if m.annule %}
+                                <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-black tracking-wider uppercase bg-rose-100 text-rose-700 border border-rose-200">
+                                    ✗ Annulé
+                                </span>
+                            {% elseif m.provisoire %}
+                                <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-black tracking-wider uppercase bg-amber-100 text-amber-800 border border-amber-200">
+                                    ⚠ Provisoire
+                                </span>
+                            {% else %}
+                                <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-black tracking-wider uppercase bg-emerald-50 text-emerald-700 border border-emerald-200">
+                                    ✓ Confirmé
+                                </span>
+                            {% endif %}
+                        </div>
                         <h3 class="text-lg font-black text-slate-900 leading-snug group-hover:text-indigo-600 transition-colors">
                             {% if show_link %}
                                 <a href="{{ url('agenda/' ~ m.id) }}" class="hover:underline">
