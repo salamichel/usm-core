@@ -127,6 +127,37 @@ class Joueur
     }
 
     /**
+     * Récupère les coordonnées live d'une liste de joueurs par leurs IDs.
+     * Retourne un tableau indexé par id_joueur (int).
+     *
+     * @param int[] $ids
+     * @return array<int, array>
+     */
+    public static function findByIds(array $ids): array
+    {
+        $ids = array_values(array_unique(array_filter(array_map('intval', $ids), fn($id) => $id > 0)));
+        if (empty($ids)) {
+            return [];
+        }
+
+        $db = ExternalDatabase::get();
+        $placeholders = implode(',', array_fill(0, count($ids), '?'));
+        $stmt = $db->prepare(
+            "SELECT id_joueur, Nom, `Prénom`, NLicence, `Téléphone`, Mel, Sexe
+             FROM Joueurs
+             WHERE id_joueur IN ($placeholders)"
+        );
+        $stmt->execute($ids);
+
+        $indexed = [];
+        foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
+            $indexed[(int) $row['id_joueur']] = $row;
+        }
+
+        return $indexed;
+    }
+
+    /**
      * Récupère un joueur par son email exact.
      *
      * @param string $email L'email du joueur

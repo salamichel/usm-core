@@ -79,9 +79,22 @@ class CaptainController
             }
         }
 
+        $rostersByTeam = [];
+        $allPlayerIds = [];
+        foreach ($captainedTeams as $team) {
+            $esId = (int) $team['equipe_saison_id'];
+            $rosterPlayers = EquipeSaisonJoueur::findByEquipeSaison($esId);
+            $rostersByTeam[$esId] = $rosterPlayers;
+            foreach ($rosterPlayers as $rp) {
+                $allPlayerIds[] = (int) $rp['id_joueur'];
+            }
+        }
+        $livePlayersMap = \App\Models\Joueur::findByIds($allPlayerIds);
+
         $teamsData = [];
         foreach ($captainedTeams as $team) {
-            $rosterPlayers = EquipeSaisonJoueur::findByEquipeSaison($team['equipe_saison_id']);
+            $esId = (int) $team['equipe_saison_id'];
+            $rosterPlayers = $rostersByTeam[$esId] ?? [];
             $playerIds = array_map(fn($p) => (int)$p['id_joueur'], $rosterPlayers);
 
             // 1. Prochains matchs pour les cartes
@@ -115,6 +128,7 @@ class CaptainController
                 'past_matches'    => $pastMatches,
                 'upcoming_events' => $data['upcoming_events'],
                 'grid_players'    => $data['grid_players'],
+                'roster_players'  => $this->buildTeamRoster($rosterPlayers, $livePlayersMap),
                 'metrics'         => $data['metrics']
             ];
         }
@@ -1363,5 +1377,45 @@ class CaptainController
 
         echo json_encode(['ok' => true, 'trainings' => $trainings]);
         exit;
+    }
+
+    /**
+     * Construit la liste des joueurs d'une équipe avec leurs coordonnées à jour (base externe + repli snapshot).
+     */
+    private function buildTeamRoster(array $rosterPlayers, array $livePlayersMap): array
+    {
+        $roster = [];
+        foreach ($rosterPlayers as $p) {
+            $jid = (int) $p['id_joueur'];
+            $live = $livePlayersMap[$jid] ?? null;
+            $snapData = $p['data'] ?? [];
+
+            $nom = trim((string) ($live['Nom'] ?? $p['nom'] ?? ''));
+            $prenom = trim((string) ($live['Prénom'] ?? $p['prenom'] ?? ''));
+            $licence = trim((string) ($live['NLicence'] ?? $p['nlicence'] ?? $snapData['NLicence'] ?? ''));
+            $telephone = trim((string) ($live['Téléphone'] ?? $snapData['Téléphone'] ?? ''));
+            $email = trim((string) ($live['Mel'] ?? $snapData['Mel'] ?? ''));
+            $sexe = trim((string) ($live['Sexe'] ?? $snapData['Sexe'] ?? 'F'));
+            $telHref = $telephone !== '' ? preg_replace('/[^0-9+]/', '', $telephone) : '';
+
+            $roster[] = [
+                'id_joueur'  => $jid,
+                'nom'        => $nom,
+                'prenom'     => $prenom,
+                'nlicence'   => $licence,
+                'telephone'  => $telephone,
+                'tel_href'   => $telHref,
+                'email'      => $email,
+                'sexe'       => $sexe,
+                'is_captain' => (bool) ($p['is_captain'] ?? false),
+            ];
+        }
+
+        usort($roster, function (array $a, array $b): int {
+            $cmp = strcasecmp($a['nom'], $b['nom']);
+            return $cmp !== 0 ? $cmp : strcasecmp($a['prenom'], $b['prenom']);
+        });
+
+        return $roster;
     }
 }

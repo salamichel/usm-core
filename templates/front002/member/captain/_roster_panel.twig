@@ -1,0 +1,159 @@
+{# Liste des joueurs & coordonnées pour une équipe gérée par le capitaine #}
+{% set teamId = team.config.equipe_saison_id %}
+{% set players = team.roster_players|default([]) %}
+{% set emailsList = [] %}
+{% for p in players %}
+    {% if p.email %}
+        {% set emailsList = emailsList|merge([p.email]) %}
+    {% endif %}
+{% endfor %}
+
+<details class="captain-roster-details mb-8 border border-slate-200 rounded-2xl bg-slate-50/60 overflow-hidden" id="roster-panel-{{ teamId }}">
+    <summary class="flex items-center justify-between gap-3 px-4 py-3.5 cursor-pointer select-none hover:bg-slate-100/70 transition-colors">
+        <span class="flex items-center gap-2.5 min-w-0">
+            <svg class="roster-chevron w-4 h-4 text-slate-500 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"/>
+            </svg>
+            <span class="text-sm font-bold text-slate-700 uppercase tracking-wider truncate">
+                Liste des joueurs &amp; coordonnées
+            </span>
+            <span class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-bold bg-amber-100 text-amber-900 shrink-0">
+                {{ players|length }} joueur{{ players|length > 1 ? 's' : '' }}
+            </span>
+        </span>
+        <span class="hidden sm:inline text-xs font-semibold text-slate-500 shrink-0">
+            Nom, licence, tél, e-mail
+        </span>
+    </summary>
+
+    <div class="p-4 sm:p-5 bg-white border-t border-slate-200 space-y-4">
+        {% if players|length %}
+            {# Barre d'outils : recherche + actions groupées #}
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div class="relative flex-1 max-w-sm">
+                    <label for="roster-search-{{ teamId }}" class="sr-only">Rechercher un joueur dans {{ team.config.libelle }}</label>
+                    <input type="search"
+                           id="roster-search-{{ teamId }}"
+                           placeholder="Filtrer (nom, licence, tél, e-mail)..."
+                           oninput="filterCaptainRoster({{ teamId }}, this.value)"
+                           class="w-full rounded-xl border border-slate-200 bg-slate-50/50 pl-9 pr-3.5 py-2 text-base sm:text-xs font-medium text-slate-800 placeholder:text-slate-400 focus:bg-white focus:outline-none focus:ring-2 focus:ring-[var(--primary)]/20 focus:border-[var(--primary)] transition-all">
+                    <svg class="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/>
+                    </svg>
+                </div>
+
+                <div class="flex flex-wrap items-center gap-2">
+                    <button type="button"
+                            onclick="copyCaptainTeamEmails(this)"
+                            data-emails="{{ emailsList|join('; ')|e('html_attr') }}"
+                            {% if emailsList|length == 0 %}disabled{% endif %}
+                            class="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-bold transition shadow-sm disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer min-h-[40px] sm:min-h-0">
+                        <svg class="w-3.5 h-3.5 text-slate-500" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z"/>
+                        </svg>
+                        Copier les e-mails ({{ emailsList|length }})
+                    </button>
+
+                    <button type="button"
+                            onclick="exportCaptainRosterCsv({{ teamId }}, '{{ team.config.libelle|e('js') }}')"
+                            class="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold transition shadow-sm cursor-pointer min-h-[40px] sm:min-h-0">
+                        <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/>
+                        </svg>
+                        Exporter CSV
+                    </button>
+                </div>
+            </div>
+
+            {# Tableau sémantique responsive (@container) #}
+            <div tabindex="0"
+                 role="region"
+                 aria-label="Liste des joueurs de {{ team.config.libelle }}"
+                 class="roster-table-wrapper border border-slate-200 rounded-2xl overflow-auto bg-white">
+                <table class="roster-table w-full text-left border-collapse text-sm" id="roster-table-{{ teamId }}">
+                    <thead class="bg-slate-900 text-white text-xs uppercase tracking-wider">
+                        <tr>
+                            <th scope="col" class="py-3 px-4 font-bold">Nom</th>
+                            <th scope="col" class="py-3 px-4 font-bold">Prénom</th>
+                            <th scope="col" class="py-3 px-4 font-bold">N° Licence</th>
+                            <th scope="col" class="py-3 px-4 font-bold">Téléphone</th>
+                            <th scope="col" class="py-3 px-4 font-bold">E-mail</th>
+                            <th scope="col" class="py-3 px-3 text-right font-bold">Actions</th>
+                        </tr>
+                    </thead>
+                    <tbody class="divide-y divide-slate-100">
+                        {% for p in players %}
+                            {% set searchBlob = (p.nom ~ ' ' ~ p.prenom ~ ' ' ~ p.nlicence ~ ' ' ~ p.telephone ~ ' ' ~ p.email)|lower %}
+                            <tr class="hover:bg-slate-50/70 transition-colors roster-row"
+                                data-search="{{ searchBlob|e('html_attr') }}"
+                                data-nom="{{ p.nom|e('html_attr') }}"
+                                data-prenom="{{ p.prenom|e('html_attr') }}"
+                                data-licence="{{ p.nlicence|e('html_attr') }}"
+                                data-tel="{{ p.telephone|e('html_attr') }}"
+                                data-email="{{ p.email|e('html_attr') }}">
+                                <th scope="row" class="py-3 px-4 font-bold text-slate-900 whitespace-nowrap">
+                                    <div class="flex items-center gap-2">
+                                        <span>{{ p.nom ?: '—' }}</span>
+                                        {% if p.is_captain %}
+                                            <span class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-amber-100 text-amber-900 text-[10px] font-extrabold uppercase tracking-wider" title="Capitaine">
+                                                👑 Cap.
+                                            </span>
+                                        {% endif %}
+                                    </div>
+                                </th>
+                                <td class="py-3 px-4 font-medium text-slate-800 whitespace-nowrap" data-label="Prénom">
+                                    {{ p.prenom ?: '—' }}
+                                </td>
+                                <td class="py-3 px-4 font-mono text-xs text-slate-700 whitespace-nowrap" data-label="N° Licence">
+                                    {% if p.nlicence %}
+                                        <span class="bg-slate-100 px-2 py-0.5 rounded select-all">{{ p.nlicence }}</span>
+                                    {% else %}
+                                        <span class="text-slate-400 italic">—</span>
+                                    {% endif %}
+                                </td>
+                                <td class="py-3 px-4 whitespace-nowrap" data-label="Téléphone">
+                                    {% if p.telephone and p.tel_href %}
+                                        <a href="tel:{{ p.tel_href }}"
+                                           class="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-700 hover:text-[var(--primary)] underline-offset-2 hover:underline min-h-[44px] sm:min-h-0">
+                                            <span>📞</span>
+                                            <span>{{ p.telephone }}</span>
+                                        </a>
+                                    {% else %}
+                                        <span class="text-slate-400 text-xs italic">—</span>
+                                    {% endif %}
+                                </td>
+                                <td class="py-3 px-4" data-label="E-mail">
+                                    {% if p.email %}
+                                        <a href="mailto:{{ p.email }}"
+                                           class="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--primary)] hover:underline break-all min-h-[44px] sm:min-h-0">
+                                            {{ p.email }}
+                                        </a>
+                                    {% else %}
+                                        <span class="text-slate-400 text-xs italic">—</span>
+                                    {% endif %}
+                                </td>
+                                <td class="py-3 px-3 text-right whitespace-nowrap" data-label="Actions">
+                                    <button type="button"
+                                            class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-600 hover:text-[var(--primary)] text-xs font-semibold transition edit-preferences-btn cursor-pointer"
+                                            data-player-id="{{ p.id_joueur }}"
+                                            data-player-name="{{ p.prenom }} {{ p.nom }}"
+                                            title="Gérer les abonnements e-mail">
+                                        ✉️ <span class="sm:hidden">Abonnements</span>
+                                    </button>
+                                </td>
+                            </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+
+            <p id="roster-empty-filter-{{ teamId }}" class="hidden text-center py-4 text-xs font-semibold text-slate-400 italic">
+                Aucun joueur ne correspond à votre recherche.
+            </p>
+        {% else %}
+            <div class="p-6 text-center bg-slate-50 rounded-xl text-slate-400 text-sm italic border border-slate-100">
+                Aucun joueur assigné à cette équipe pour la saison active.
+            </div>
+        {% endif %}
+    </div>
+</details>

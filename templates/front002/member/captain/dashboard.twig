@@ -1,6 +1,73 @@
 {% extends "base.twig" %}
 {% block title %}Espace Capitaine — USM Volley{% endblock %}
 
+{% block head %}
+<style>
+  .captain-roster-details > summary {
+    list-style: none;
+  }
+  .captain-roster-details > summary::-webkit-details-marker {
+    display: none;
+  }
+  .captain-roster-details[open] > summary .roster-chevron {
+    transform: rotate(180deg);
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .captain-roster-details > summary .roster-chevron {
+      transition: transform 0.2s ease;
+    }
+  }
+  .roster-table-wrapper {
+    container-type: inline-size;
+    max-block-size: min(520px, 75vh);
+  }
+  @container (width < 640px) {
+    .roster-table,
+    .roster-table thead,
+    .roster-table tbody,
+    .roster-table tr,
+    .roster-table th,
+    .roster-table td {
+      display: block;
+    }
+    .roster-table thead {
+      display: none;
+    }
+    .roster-table tbody tr {
+      padding: 0.75rem 1rem;
+      border-bottom: 1px solid #e2e8f0;
+    }
+    .roster-table tbody tr:last-child {
+      border-bottom: none;
+    }
+    .roster-table tbody th[scope="row"] {
+      padding: 0 0 0.5rem 0;
+      margin-bottom: 0.5rem;
+      border-bottom: 1px solid #f1f5f9;
+      font-size: 0.95rem;
+    }
+    .roster-table tbody td {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.75rem;
+      padding: 0.25rem 0;
+      text-align: right;
+    }
+    .roster-table tbody td::before {
+      content: attr(data-label);
+      font-size: 0.7rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: #64748b;
+      text-align: left;
+      flex-shrink: 0;
+    }
+  }
+</style>
+{% endblock %}
+
 {% block content %}
 <div class="min-h-screen bg-slate-50/50 pb-24 md:pb-12">
     
@@ -366,6 +433,9 @@
                     {% endif %}
                     </div>
                 </div>
+
+                {# 2b. Liste des joueurs & coordonnées #}
+                {% include 'member/captain/_roster_panel.twig' with { team: t } only %}
 
                 {# Rencontres et Convocations (À venir et Passées) #}
                 <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
@@ -1171,6 +1241,107 @@ document.addEventListener('DOMContentLoaded', () => {
         });
     });
 });
+
+function showCaptainToast(message, type = 'success') {
+    const toast = document.createElement('div');
+    toast.className = `fixed bottom-5 right-5 z-[9999] px-4 py-3 rounded-2xl text-xs font-bold shadow-lg transition-all duration-300 transform translate-y-10 opacity-0 ${type === 'success' ? 'bg-slate-900 text-white border border-slate-800' : 'bg-rose-600 text-white'}`;
+    toast.textContent = message;
+    document.body.appendChild(toast);
+
+    setTimeout(() => {
+        toast.classList.remove('translate-y-10', 'opacity-0');
+    }, 10);
+
+    setTimeout(() => {
+        toast.classList.add('translate-y-10', 'opacity-0');
+        setTimeout(() => {
+            toast.remove();
+        }, 300);
+    }, 3000);
+}
+
+function filterCaptainRoster(teamId, query) {
+    const table = document.getElementById(`roster-table-${teamId}`);
+    const emptyMsg = document.getElementById(`roster-empty-filter-${teamId}`);
+    if (!table) return;
+
+    const q = (query || '').trim().toLowerCase();
+    const rows = table.querySelectorAll('tbody tr.roster-row');
+    let visibleCount = 0;
+
+    rows.forEach(row => {
+        const hay = row.dataset.search || '';
+        const match = q === '' || hay.includes(q);
+        row.style.display = match ? '' : 'none';
+        if (match) visibleCount++;
+    });
+
+    if (emptyMsg) {
+        emptyMsg.classList.toggle('hidden', visibleCount > 0 || rows.length === 0);
+    }
+}
+
+function copyCaptainTeamEmails(button) {
+    const emails = button.dataset.emails || '';
+    if (!emails) {
+        showCaptainToast('Aucune adresse e-mail disponible pour cette équipe.', 'error');
+        return;
+    }
+
+    const onSuccess = () => showCaptainToast('Adresses e-mail copiées dans le presse-papiers.', 'success');
+
+    if (navigator.clipboard && window.isSecureContext) {
+        navigator.clipboard.writeText(emails).then(onSuccess).catch(() => fallbackCopyText(emails, onSuccess));
+    } else {
+        fallbackCopyText(emails, onSuccess);
+    }
+}
+
+function fallbackCopyText(text, onSuccess) {
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    ta.setAttribute('readonly', '');
+    ta.style.position = 'fixed';
+    ta.style.opacity = '0';
+    document.body.appendChild(ta);
+    ta.select();
+    try {
+        document.execCommand('copy');
+        onSuccess();
+    } catch (e) {
+        showCaptainToast('Impossible de copier automatiquement les e-mails.', 'error');
+    }
+    ta.remove();
+}
+
+function exportCaptainRosterCsv(teamId, teamLabel) {
+    const table = document.getElementById(`roster-table-${teamId}`);
+    if (!table) return;
+
+    const escapeCsv = (val) => '"' + String(val ?? '').replace(/"/g, '""') + '"';
+    const lines = [['Nom', 'Prénom', 'N° Licence', 'Téléphone', 'E-mail'].map(escapeCsv).join(';')];
+
+    table.querySelectorAll('tbody tr.roster-row').forEach(row => {
+        lines.push([
+            row.dataset.nom || '',
+            row.dataset.prenom || '',
+            row.dataset.licence || '',
+            row.dataset.tel || '',
+            row.dataset.email || ''
+        ].map(escapeCsv).join(';'));
+    });
+
+    const blob = new Blob(['\uFEFF' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    const slug = String(teamLabel || 'equipe').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+    link.href = url;
+    link.download = `joueurs-${slug || teamId}.csv`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
+}
 
 function switchCaptainMatchTab(teamId, tab) {
     var upcomingPane = document.getElementById('tab-captain-upcoming-' + teamId);
